@@ -6,6 +6,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 type Executor struct {
@@ -65,8 +68,14 @@ func (r *Executor) Execute() (resEntity RawResponse, err error) {
 		return
 	}
 	
-	req.Header = r.Headers
-	
+	// 複製一份 header：r.Headers 可能是 nil，也不能改到呼叫端傳入的 map
+	req.Header = make(http.Header, len(r.Headers)+1)
+	for k, v := range r.Headers {
+		req.Header[k] = append([]string(nil), v...)
+	}
+	// 全域注入 traceparent，讓下游 Server span 接上同一條 trace
+	otel.GetTextMapPropagator().Inject(r.ctx, propagation.HeaderCarrier(req.Header))
+
 	client := &http.Client{}
 	resp, err := client.Do(req)
 	if err != nil {
